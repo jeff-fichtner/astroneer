@@ -9,12 +9,19 @@ import { recordKey, shortName, type Save } from "./save.ts";
  */
 
 export interface Difference {
+  /** How many parts the first save has. */
+  parts: number;
   added: string[];
   removed: string[];
   changed: string[];
 }
 
 type Described = Map<string, string>;
+
+/** A number so that the text of it tells all numbers apart: JSON has no -0, NaN or infinity. */
+function exact(number: number): number | string {
+  return Number.isFinite(number) && !Object.is(number, -0) ? number : `number ${Object.is(number, -0) ? "-0" : number}`;
+}
 
 function labelsOf(save: Save): string[] {
   const labels: string[] = [];
@@ -49,6 +56,9 @@ function describe(save: Save): Described {
     if (typeof value === "bigint") {
       return String(value);
     }
+    if (typeof value === "number") {
+      return exact(value);
+    }
     if (value === null || typeof value !== "object") {
       return value;
     }
@@ -71,7 +81,7 @@ function describe(save: Save): Described {
   const rooted = new Set(level.roots);
   const lines = new Map<number, unknown>(level.actors.map((actor, at) => [actor.object, {
     root: rooted.has(at),
-    transform: Object.values(actor.transform).map((numbers: number[]) => numbers.map((number) => Object.is(number, -0) ? "-0" : number)),
+    transform: Object.values(actor.transform).map((numbers: number[]) => numbers.map(exact)),
     children: actor.children.map((child) => [names.name(child.name), objectLabel(level.actors[child.index]?.object ?? -2)]),
     components: actor.components.map((component) => [names.name(component.name), objectLabel(component.index)]),
   }]));
@@ -103,7 +113,7 @@ function describeRecord(entry: EntityRecord, readable: (value: unknown) => unkno
 export function compareSaves(before: Save, after: Save): Difference {
   const first = describe(before);
   const second = describe(after);
-  const difference: Difference = { added: [], removed: [], changed: [] };
+  const difference: Difference = { parts: first.size, added: [], removed: [], changed: [] };
   for (const [label, parts] of first) {
     const other = second.get(label);
     if (other === undefined) {

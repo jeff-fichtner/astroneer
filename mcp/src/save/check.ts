@@ -3,7 +3,7 @@ import { holdsEntities } from "./records.ts";
 import { visitReferences } from "./references.ts";
 import { recordAt, recordKey, type Save } from "./save.ts";
 
-/** What disagrees with itself in a save. Every save the game writes gives an empty list. */
+/** What disagrees with itself in a save. The game's own saves have one or two such places, so what counts is that an edit adds none. */
 export function problemsOf(save: Save): string[] {
   const problems: string[] = [];
   const { level } = save;
