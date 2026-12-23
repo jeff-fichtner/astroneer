@@ -11,7 +11,7 @@ const root = mkdtempSync(join(tmpdir(), "save-tools-"));
 const saves = join(root, "saves");
 const copies = join(root, "copies");
 const game = join(root, "Astro", "Saved", "SaveGames");
-[saves, copies, game, join(saves, "inner")].forEach((folder) => mkdirSync(folder, { recursive: true }));
+[saves, copies, game, join(saves, "inner"), join(saves, "..inner")].forEach((folder) => mkdirSync(folder, { recursive: true }));
 const name = "MINE$2026.01.02-03.04.05.savegame";
 const original = madeUpSave();
 writeFileSync(join(saves, name), original);
@@ -41,8 +41,32 @@ test("the folder for copies is never the saves' own, the game's, or a link to ei
     process.env.ASTRONEER_SAVE_COPIES = folder;
     assert.throws(loadConfig, /in the folder the saves are read from/);
   }
+  process.env.ASTRONEER_SAVE_COPIES = join(saves, "..inner");
+  assert.throws(loadConfig, /in the folder the saves are read from/);
   process.env.ASTRONEER_SAVE_COPIES = game;
   assert.throws(loadConfig, /in the game's own data folder/);
+});
+
+test("the game's folder is known when it is kept elsewhere and linked, by either name", () => {
+  const elsewhere = join(root, "elsewhere");
+  mkdirSync(join(elsewhere, "SaveGames"), { recursive: true });
+  const local = join(root, "local");
+  mkdirSync(join(local, "Astro"), { recursive: true });
+  symlinkSync(elsewhere, join(local, "Astro", "Saved"), "junction");
+  const before = process.env.LOCALAPPDATA;
+  process.env.LOCALAPPDATA = local;
+  try {
+    for (const folder of [join(local, "Astro", "Saved", "SaveGames"), join(elsewhere, "SaveGames")]) {
+      process.env.ASTRONEER_SAVE_COPIES = folder;
+      assert.throws(loadConfig, /in the game's own data folder/);
+    }
+  } finally {
+    if (before === undefined) {
+      delete process.env.LOCALAPPDATA;
+    } else {
+      process.env.LOCALAPPDATA = before;
+    }
+  }
 });
 
 test("a copy is written beside nothing it replaces, and the save stays as it was", () => {

@@ -11,7 +11,10 @@ export const ORE = "/Game/Items/Nuggets/Made_Ore.Made_Ore_C";
 export const CLAY = "/Game/Items/Nuggets/Made_Clay.Made_Clay_C";
 const CANISTER = "/Game/Items/Canisters/ResourceCanister_Reusable.ResourceCanister_Reusable_C";
 const STORAGE = "/Game/Components_Medium/Storage_Medium.Storage_Medium_C";
-const BATTERY = "/Game/Components_Small/Battery.Battery_C";
+/** Stands for a canister with clay in it. */
+const FULL_CANISTER = "full";
+export const PIECE = "/Game/Components_Small/Made_Piece.Made_Piece_C";
+const TANK = "/Game/Components_Small/Oxygen_Tank_Small.Oxygen_Tank_Small_C";
 const TETHER_POST = "/Game/Components_Terrain/TetherPost.TetherPost_C";
 
 const CONTAINERS = ["AstroEntityContainer", "AstroEntitySceneComponentContainer", "ResearchProgressionComponentContainer", "GateObjectComponentContainer"];
@@ -57,11 +60,15 @@ export interface World {
   tethered: boolean;
   /** Adds a value of a kind no reader knows. */
   unknownValue: boolean;
+  /** Adds bytes after an object's properties that no reader knows. */
+  unknownData: boolean;
+  /** Leaves a reference to a record that isn't there. */
+  dangling: boolean;
 }
 
 export const usual: World = {
   bytes: 250.5,
-  known: ["/Game/Items/ItemTypes/Alpha.Alpha_C", "/Game/Items/ItemTypes/Beta.Beta_C", "/Game/Items/ItemTypes/Gamma.Gamma_C", itemType(BATTERY), itemType(STORAGE)],
+  known: ["/Game/Items/ItemTypes/Alpha.Alpha_C", "/Game/Items/ItemTypes/Beta.Beta_C", "/Game/Items/ItemTypes/Gamma.Gamma_C", itemType(STORAGE)],
   unlocked: ["/Game/Items/ItemTypes/Alpha.Alpha_C"],
   missions: [
     { id: "Dig", goals: [{ kind: "ItemPickedUp", progress: 1, goal: 5 }, { kind: "Custom", progress: 0, goal: 1 }] },
@@ -72,6 +79,8 @@ export const usual: World = {
   seated: false,
   tethered: false,
   unknownValue: false,
+  unknownData: false,
+  dangling: false,
 };
 
 /** The item type of a class of thing: the class's own name with IT after it. */
@@ -98,8 +107,8 @@ class Maker {
     }
   }
 
-  object(type: string, name: string, outer: number, properties: Property[], custom: Buffer = Buffer.alloc(0)): number {
-    const data = writeObjectData({ properties, rest: Buffer.alloc(0) }, this.names);
+  object(type: string, name: string, outer: number, properties: Property[], custom: Buffer = Buffer.alloc(0), rest: Buffer = Buffer.alloc(4)): number {
+    const data = writeObjectData({ properties, rest }, this.names);
     this.kept.push({ type, name: this.names.number(name), flags: 0x40008, saveFlags: 4, outer, data, custom });
     return this.kept.length - 1;
   }
@@ -209,8 +218,18 @@ function make(world: World, firstNamed: number): { file: Buffer; kept: number } 
   // Two unfolded storages with ore and free slots, and a folded one with nothing in it.
   const attached: number[] = [];
   const storage = (x: number, contents: (string | null)[], expanded: boolean) => {
-    const items = contents.map((path, at) => path === null ? null : maker.actor(path, [x + 10 + at * 5, 100, 120000 + (path === ORE ? 3 : 7)], (actor) => {
-      maker.item(actor, itemType(path), path === CANISTER ? 0 : 0.5, null, path === BATTERY);
+    const items = contents.map((path, at) => path === null ? null : maker.actor(path === FULL_CANISTER ? CANISTER : path, [x + 10 + at * 5, 100, 120000 + (path === ORE ? 3 : 7)], (actor) => {
+      if (path === FULL_CANISTER) {
+        maker.item(actor, itemType(CANISTER), 0.25, itemType(CLAY));
+        attached.push(maker.slots(actor, []));
+        return;
+      }
+      maker.item(actor, itemType(path), path === CANISTER || path === TANK ? 0 : 0.5, null, path === PIECE);
+      if (path === PIECE) {
+        maker.object("/Script/Astro.ProceduralStateComponent", "ProceduralStateComponent", actor, [
+          { name: "ProceduralPlacementSaveID", type: "UInt64Property", arrayIndex: 0, value: 12345n },
+        ]);
+      }
       attached.push(maker.slots(actor, []));
     }));
     const actor = maker.actor(STORAGE, [x, 100, 120000], (own) => {
@@ -225,6 +244,7 @@ function make(world: World, firstNamed: number): { file: Buffer; kept: number } 
   };
   storage(1000, [ORE, CLAY, CANISTER, null], true);
   storage(2000, [CLAY, ORE, null, ORE], true);
+  storage(4000, [PIECE, TANK, FULL_CANISTER, null], true);
   storage(3000, [null, null, null, null], false);
 
   maker.actor(TETHER_POST, [0, 120000, 0], (actor) => maker.item(actor, itemType(TETHER_POST), 1, null, true));
@@ -251,7 +271,22 @@ function make(world: World, firstNamed: number): { file: Buffer; kept: number } 
     ]);
   });
   maker.actors.at(-1)!.children.push({ name: maker.names.number("Backpack Slot"), index: backpackPlace });
-  const controller = maker.object("/Game/Character/Made_Controller.Made_Controller_C", "Controller", -1, [object("HomeBody", 0)]);
+  maker.actor("/Game/Character/SedimentHose.SedimentHose_C", [55, 0, 120180], () => {}, [
+    object("SourceSlot", maker.kept.findIndex((record) => record.outer === backpack && record.type.endsWith("SlotsComponent"))),
+  ]);
+  const playerState = maker.object("/Script/Astro.AstroPlayerState", "PlayerState", -1, []);
+  const leadsToState = Buffer.alloc(8);
+  leadsToState.writeInt32LE(playerState, 4);
+  const controllerObject = maker.object("/Game/Character/PlayControllerInstance.PlayControllerInstance_C", "PlayControllerInstance_C_2147470000", -1, [object("HomeBody", 0)], Buffer.alloc(0), leadsToState);
+  maker.actors.push({ object: controllerObject, children: [], components: [], transform: { rotation: [0, 0, 0, 1], position: [60, 0, 120100], scale: [1, 1, 1] } });
+  const controller = maker.actors.length - 1;
+  maker.roots.push(controller);
+  if (world.unknownData) {
+    maker.object("/Script/Astro.MadeUp", "MadeUp", -1, [], Buffer.alloc(0), Buffer.from([0, 0, 0, 0, 9, 0, 0, 0]));
+  }
+  if (world.dangling) {
+    maker.record("GateObjectComponentContainer", [], { index: 900, serial: -900, container: maker.containers.get("AstroEntityContainer")!.object });
+  }
   if (world.unknownValue) {
     maker.object("/Script/Astro.MadeUp", "MadeUp", -1, [struct("Odd", "Guid", { raw: Buffer.alloc(16, 7) }), {
       name: "Unread", type: "MysteryProperty", arrayIndex: 0, value: { raw: Buffer.from([1, 2, 3, 4]) },

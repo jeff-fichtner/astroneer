@@ -12,9 +12,6 @@ export interface EditResult {
   touched: string[];
 }
 
-/** An edit that can't be made. The message says why, in words for the person who asked. */
-export class Refusal extends Error {}
-
 /** The label comparing saves gives to an actor, and that the labels of its parts begin with. */
 export function actorLabel(save: Save, actor: number): string {
   return `${save.nameOf(actor)} (${save.kind(actor)})`;

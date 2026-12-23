@@ -1,6 +1,7 @@
 import { assetOf, itemsOf, property, structOf, type Property } from "../save/properties.ts";
 import { shortName, type Save } from "../save/save.ts";
-import { actorLabel, Refusal, type Change, type EditResult } from "./change.ts";
+import { actorLabel, type Change, type EditResult } from "./change.ts";
+import { Refusal } from "../refusal.ts";
 
 const MANAGER = "/Script/Astro.AstroMissionsManager";
 
@@ -116,7 +117,7 @@ export function setProgress(save: Save, mission: string, objective: number, prog
 }
 
 /** Brings the objectives about unlocking in step: one that names items is about those, one that names none counts them all. */
-export function matchUnlockMissions(save: Save, item: string, unlocked: boolean, count: number): EditResult {
+export function matchUnlockMissions(save: Save, item: string, unlocked: Set<string>): EditResult {
   const changes: Change[] = [];
   for (const mission of listed(save, "ActiveMissions")) {
     objectivesOf(mission).forEach((objective, at) => {
@@ -124,10 +125,9 @@ export function matchUnlockMissions(save: Save, item: string, unlocked: boolean,
         return;
       }
       const targets = targetsOf(objective);
-      if (targets.length === 0) {
+      if (targets.length === 0 || targets.includes(item)) {
+        const count = targets.length === 0 ? unlocked.size : targets.filter((target) => unlocked.has(target)).length;
         changes.push(...setObjective(mission, objective, at, Math.min(count, number(objective, "Goal"))));
-      } else if (targets.includes(item)) {
-        changes.push(...setObjective(mission, objective, at, unlocked ? 1 : 0));
       }
     });
   }

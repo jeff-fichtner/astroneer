@@ -1,6 +1,6 @@
 import { objectOf, optionalValue, type RecordReference } from "./properties.ts";
 import { holdsEntities } from "./records.ts";
-import { visitReferences } from "./references.ts";
+import { playerStateOf, visitReferences } from "./references.ts";
 import { recordAt, recordKey, type Save } from "./save.ts";
 
 /** What disagrees with itself in a save. The game's own saves have one or two such places, so what counts is that an edit adds none. */
@@ -18,27 +18,40 @@ export function problemsOf(save: Save): string[] {
       }
     }
     if (record.outer >= count) {
-      problems.push(`object ${index} is part of object ${record.outer}, which isn't there`);
+      problems.push(`${save.kind(index)} is part of something that isn't there`);
     }
   });
 
   if (level.firstImport > count) {
-    problems.push(`the objects with data end at ${level.firstImport}, past the last of ${count} objects`);
+    problems.push("the objects with data end past the last object");
   }
   visitReferences(save, {
     object: ({ object }, site) => {
       if (object >= count) {
-        problems.push(`object ${site.from} refers to object ${object}, which isn't there`);
+        problems.push(`${site.from < 0 ? "the player" : save.kind(site.from)} refers to an object that isn't there`);
       }
     },
     // The game leaves references to records that are gone in some properties, and tells them apart by their serial. The ones
     // that hold entities together are always good.
     record: (reference, site) => {
       if (site.how !== "property" && !known.has(recordKey(reference))) {
-        problems.push(`${save.kind(site.from)} refers to the record ${recordKey(reference)}, which isn't there`);
+        problems.push(`${save.kind(site.from)} refers to the record ${reference.index}:${reference.serial}, which isn't there`);
       }
     },
+    // Every edit carries it over as it is, and those that would move numbers stop at it themselves.
+    unread: () => {},
   });
+  for (const player of save.content.players) {
+    const controller = level.actors[player.controller];
+    if (controller === undefined || playerStateOf(save, controller.object) === undefined) {
+      problems.push("the player's controller isn't where the save says");
+    } else if (save.objects[playerStateOf(save, controller.object)!]?.type.endsWith("PlayerState") !== true) {
+      problems.push("the player's controller doesn't lead to the player's state");
+    }
+    if (!save.actors.has(player.pawn)) {
+      problems.push("the player's character isn't an actor");
+    }
+  }
   problems.push(...actorProblems(save));
   problems.push(...slotProblems(save));
   return problems;
@@ -116,7 +129,7 @@ function actorProblems(save: Save): string[] {
       for (const component of entity.components!) {
         const owner: RecordReference = save.record(component).owner;
         if (recordKey(owner) !== recordKey(entity.self)) {
-          problems.push(`the entity ${recordKey(entity.self)} lists a component of another`);
+          problems.push(`the entity ${entity.self.index}:${entity.self.serial} lists a component of another`);
         }
       }
     }

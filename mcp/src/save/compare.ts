@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { EntityRecord } from "./records.ts";
 import type { Property, RecordReference } from "./properties.ts";
+import { playerStateOf } from "./references.ts";
 import { recordKey, shortName, type Save } from "./save.ts";
 
 /**
@@ -95,13 +96,15 @@ function describe(save: Save): Described {
       return;
     }
     const slots = save.hasSlots(index) ? save.slots(index) : undefined;
+    const state = playerStateOf(save, index);
     add(labels[index]!, [
       ...own,
       record.data.length > 0 ? readable(save.properties(index) satisfies Property[]) : null,
+      state === undefined ? record.data.length > 0 && save.rest(index).toString("base64") : objectLabel(state),
       slots === undefined ? record.custom.toString("base64") : [readable(slots.slots), objectLabel(slots.attachedTo)],
     ]);
   });
-  add("the players", content.players.map((player) => [objectLabel(player.controller), objectLabel(player.pawn), String(player.networkId)]));
+  add("the players", content.players.map((player) => [objectLabel(level.actors[player.controller]?.object ?? -2), objectLabel(player.pawn), String(player.networkId)]));
   add("the start of the file", [content.preamble.toString("base64"), level.version]);
   return described;
 }

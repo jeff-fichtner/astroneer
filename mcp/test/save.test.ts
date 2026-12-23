@@ -49,7 +49,7 @@ test("a value of a type the reader doesn't know is carried over, and stops addin
   assert.deepEqual(property(save.properties(odd), "Unread").value, { raw: Buffer.from([1, 2, 3, 4]) });
   assert.ok(unpack(save.toFile()).content.equals(unpack(file).content));
   const ore = partsOf(save, actorOf(save, "Made_Ore"));
-  assert.throws(() => addCopy(save, ore, save.actors.get(ore.actor)!.transform), /can't read \(Unread\)/);
+  assert.throws(() => addCopy(save, ore, save.actors.get(ore.actor)!.transform), /can't read a value of MadeUp \(Unread\)/);
 });
 
 test("a copied item agrees with the save, and removing it again leaves the save as it was", () => {
@@ -94,6 +94,21 @@ test("a save that disagrees with itself is reported", () => {
   const problems = problemsOf(save).join("\n");
   assert.match(problems, /place 2 doesn't lead to its record/);
   assert.match(problems, /listed 0 times/);
+});
+
+test("a player's link that leads elsewhere is reported, and seen by comparing", () => {
+  const before = Save.open(madeUpSave());
+  const save = Save.open(madeUpSave());
+  save.content.players[0]!.controller--;
+  assert.match(problemsOf(save).join(), /controller isn't where the save says/);
+  assert.deepEqual(compareSaves(before, save).changed, ["the players"]);
+  save.content.players[0]!.controller++;
+  const controller = save.level.actors[save.content.players[0]!.controller]!.object;
+  const rest = Buffer.from(save.rest(controller));
+  rest.writeInt32LE(1, 4);
+  save.setRest(controller, rest);
+  assert.match(problemsOf(save).join(), /doesn't lead to the player's state/);
+  assert.equal(compareSaves(before, save).changed.length, 1);
 });
 
 test("comparing tells a changed value apart from a changed number of an object", () => {

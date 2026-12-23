@@ -77,7 +77,7 @@ server.registerTool("containers", {
 });
 
 server.registerTool("machines", {
-  description: "What has been made and stands in the world or sits on something, with its planet and position in centimetres. Things in the backpack are left out.",
+  description: "What players make that stands in the world by itself or on another such thing, with its planet and position in centimetres. What lies in the backpack or a wreck is left out.",
   inputSchema: { save, kind: z.string().optional().describe("Only machines whose item name contains this, such as Smelter") },
 }, async (args) => text(readMachines(open(args.save)).filter((machine) => args.kind === undefined || machine.kind.toLowerCase().includes(args.kind.toLowerCase()))));
 
@@ -102,9 +102,9 @@ const edit = z.discriminatedUnion("edit", [
     edit: z.literal("slot"),
     holder: z.string().describe("The holder's name in containers"),
     slot: z.string(),
-    item: z.string().nullable().optional().describe("What the slot holds, or null to empty it; left out, what is there stays. A new item is whole, and a new canister empty, unless amount and contents say otherwise."),
+    item: z.string().nullable().optional().describe("What the slot holds, or null to empty it; left out, what is there stays. A new item is whole, and a new canister or tank empty, unless amount and contents say otherwise."),
     amount: z.number().optional().describe("In whole items, up to the capacity"),
-    contents: z.string().nullable().optional().describe("What a canister holds, or null for nothing"),
+    contents: z.string().nullable().optional().describe("What a canister or another store, such as a tank, holds, or null for nothing: what another of its class in the save holds"),
   }).describe("Changes what one slot of a container or of the backpack holds. A new item is a copy of one that sits in a slot somewhere in the save."),
   z.object({ edit: z.literal("mission"), mission: z.string(), objective: z.number().int().min(1), progress: z.number() })
     .describe("Sets the progress of one objective of an active mission. It can't finish the mission."),

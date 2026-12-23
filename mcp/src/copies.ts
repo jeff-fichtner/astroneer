@@ -1,7 +1,8 @@
-import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { closeSync, openSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Config } from "./config.ts";
-import { Refusal, type Change, type EditResult } from "./edit/change.ts";
+import type { Change, EditResult } from "./edit/change.ts";
+import { Refusal } from "./refusal.ts";
 import { setSlot } from "./edit/containers.ts";
 import { setProgress } from "./edit/missions.ts";
 import { movePlayer } from "./edit/player.ts";
@@ -65,6 +66,18 @@ export interface EditedSave {
   removed: string[];
 }
 
+/** The problems the second save has and the first one doesn't, counting those that say the same. */
+function newProblems(first: string[], second: string[]): string[] {
+  const known = [...first];
+  return second.filter((problem) => {
+    const at = known.indexOf(problem);
+    if (at >= 0) {
+      known.splice(at, 1);
+    }
+    return at < 0;
+  });
+}
+
 /**
  * Makes the changed save, reads it back, and lets it go only when it agrees with itself as far as the first one did, and
  * nothing differs outside what the edits said they touched.
@@ -84,12 +97,14 @@ export function editSave(original: Buffer, edits: Edit[]): EditedSave {
   const file = save.toFile();
   const before = Save.open(original);
   const after = Save.open(file);
-  const known = new Set(problemsOf(before));
-  const problems = problemsOf(after).filter((problem) => !known.has(problem));
+  const problems = newProblems(problemsOf(before), problemsOf(after));
   if (problems.length > 0) {
     throw new Error(`the changed save doesn't agree with itself, so it is not written: ${problems.slice(0, 5).join("; ")}`);
   }
   const { parts, added, removed, changed } = compareSaves(before, after);
+  if (added.length + removed.length + changed.length === 0) {
+    throw new Refusal("together the edits leave the save as it is, so there is nothing to write");
+  }
   const isTouched = (label: string) => [...touched].some((part) => label === part || label.startsWith(`${part}/`));
   const strays = [...added, ...removed, ...changed].filter((label) => !isTouched(label));
   if (strays.length > 0) {
@@ -110,9 +125,17 @@ function copyName(original: string, now: Date): string {
 export function writeCopy(config: Config, original: string, edits: Edit[], now: Date): Omit<EditedSave, "file"> & { copy: string } {
   const { file, ...answer } = editSave(readSaveFile(config.saves, original), edits);
   const copy = join(config.copies, copyName(original, now));
-  writeFileSync(copy, file, { flag: "wx" });
-  if (!readFileSync(copy).equals(file)) {
-    throw new Error(`${copy} doesn't hold what was written to it`);
+  const written = openSync(copy, "wx");
+  try {
+    writeFileSync(written, file);
+    if (!readFileSync(copy).equals(file)) {
+      throw new Error(`${copy} doesn't hold what was written to it`);
+    }
+  } catch (error) {
+    closeSync(written);
+    rmSync(copy);
+    throw error;
   }
+  closeSync(written);
   return { copy, ...answer };
 }

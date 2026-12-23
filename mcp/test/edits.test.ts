@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { editSave, type Edit } from "../src/copies.ts";
-import { Refusal } from "../src/edit/change.ts";
+import { Refusal } from "../src/refusal.ts";
 import { readHolders, type HeldItem } from "../src/edit/containers.ts";
 import { readMissions } from "../src/edit/missions.ts";
 import { readPlayer, tetherPosts } from "../src/edit/player.ts";
@@ -9,11 +9,12 @@ import { readResearch } from "../src/edit/research.ts";
 import { readGateways, readMachines } from "../src/edit/world.ts";
 import { unpack } from "../src/save/packed.ts";
 import { Save } from "../src/save/save.ts";
-import { madeUpSave } from "./made-up.ts";
+import { playerStateOf } from "../src/save/references.ts";
+import { madeUpSave, usual as usualWorld } from "./made-up.ts";
 
 const usual = madeUpSave();
 const holders = readHolders(Save.open(usual));
-const [box, otherBox, foldedBox] = holders.filter((holder) => holder.kind === "Storage_Medium").map((holder) => holder.holder) as [string, string, string];
+const [box, otherBox, mixedBox, foldedBox] = holders.filter((holder) => holder.kind === "Storage_Medium").map((holder) => holder.holder) as [string, string, string, string];
 const backpack = holders.find((holder) => holder.isBackpack)!.holder;
 
 const edited = (file: Buffer, ...edits: Edit[]) => Save.open(editSave(file, edits).file);
@@ -100,13 +101,13 @@ test("a slot is emptied, and one item is replaced by another", () => {
 });
 
 test("a canister is filled and emptied", () => {
-  const { file } = editSave(usual, [{ edit: "slot", holder: box, slot: "ChildSlot3", contents: "Made_Ore_IT", amount: 0.5 }]);
-  assert.deepEqual(slot(Save.open(file), box, "ChildSlot3"), { item: "ResourceCanister_Reusable_IT", amount: 0.5, capacity: 1, contents: "Made_Ore_IT" });
+  const { file } = editSave(usual, [{ edit: "slot", holder: box, slot: "ChildSlot3", contents: "Made_Clay_IT", amount: 0.5 }]);
+  assert.deepEqual(slot(Save.open(file), box, "ChildSlot3"), { item: "ResourceCanister_Reusable_IT", amount: 0.5, capacity: 1, contents: "Made_Clay_IT" });
   assert.equal(slot(edited(file, { edit: "slot", holder: box, slot: "ChildSlot3", contents: null }), box, "ChildSlot3")!.amount, 0);
-  refuses(usual, { edit: "slot", holder: box, slot: "ChildSlot3", amount: 1 }, /the canister is empty/);
-  refuses(usual, { edit: "slot", holder: box, slot: "ChildSlot3", contents: "Made_Ore_IT" }, /give an amount/);
-  refuses(usual, { edit: "slot", holder: box, slot: "ChildSlot3", contents: "Water", amount: 1 }, /nothing in this save is Water/);
-  refuses(usual, { edit: "slot", holder: box, slot: "ChildSlot1", contents: "Made_Ore_IT", amount: 1 }, /not a canister/);
+  refuses(usual, { edit: "slot", holder: box, slot: "ChildSlot3", amount: 1 }, /ResourceCanister_Reusable_IT is empty/);
+  refuses(usual, { edit: "slot", holder: box, slot: "ChildSlot3", contents: "Made_Clay_IT" }, /give an amount/);
+  refuses(usual, { edit: "slot", holder: box, slot: "ChildSlot3", contents: "Water", amount: 1 }, /can hold Water: those here hold Made_Clay_IT/);
+  refuses(usual, { edit: "slot", holder: box, slot: "ChildSlot1", contents: "Made_Ore_IT", amount: 1 }, /doesn't store anything/);
 });
 
 test("the backpack's empty item slot takes an item, close to the pack", () => {
@@ -150,5 +151,75 @@ test("the player stays when they sit, are on a tether, or the post is on another
 test("gateways and machines are read by planet", () => {
   const save = Save.open(usual);
   assert.deepEqual(readGateways(save).planets[0], { planet: "Sylva", engineOn: false, chambersKnown: 2, chambersOn: 1 });
-  assert.deepEqual(readMachines(save).map((machine) => machine.machine), [box, otherBox, foldedBox]);
+  assert.deepEqual(readMachines(save).map((machine) => machine.machine), [box, otherBox, mixedBox, foldedBox]);
+});
+
+test("taking out an item leaves the player's controller, state and character theirs", () => {
+  const kindsOf = (save: Save) => {
+    const [player] = save.content.players;
+    const controller = save.level.actors[player!.controller]!.object;
+    return [save.nameOf(controller), save.nameOf(playerStateOf(save, controller)!), save.nameOf(player!.pawn)];
+  };
+  const first = kindsOf(Save.open(usual));
+  assert.deepEqual(first.slice(0, 2), ["PlayControllerInstance_C_2147470000", "PlayerState"]);
+  assert.deepEqual(kindsOf(edited(usual, { edit: "slot", holder: box, slot: "ChildSlot1", item: null })), first);
+  assert.deepEqual(kindsOf(edited(usual, { edit: "slot", holder: box, slot: "ChildSlot1", item: "Made_Clay_IT" })), first);
+  assert.deepEqual(kindsOf(edited(usual, { edit: "slot", holder: box, slot: "ChildSlot4", item: "Made_Ore_IT" })), first);
+});
+
+test("a thing with an identity of its own can be taken out and not copied", () => {
+  refuses(usual, { edit: "slot", holder: backpack, slot: "Item Slot 2", item: "Made_Piece_IT" }, /identity of its own/);
+  assert.equal(slot(edited(usual, { edit: "slot", holder: mixedBox, slot: "ChildSlot1", item: null }), mixedBox, "ChildSlot1"), undefined);
+});
+
+test("a tank is a store like a canister, and takes what others of its class hold", () => {
+  refuses(usual, { edit: "slot", holder: mixedBox, slot: "ChildSlot2", amount: 1 }, /Oxygen_Tank_Small_IT is empty/);
+  refuses(usual, { edit: "slot", holder: mixedBox, slot: "ChildSlot2", contents: "Made_Clay_IT", amount: 1 }, /none here holds anything/);
+});
+
+test("a new canister is empty, whatever the copied one held", () => {
+  const save = edited(usual, { edit: "slot", holder: box, slot: "ChildSlot3", item: null }, { edit: "slot", holder: otherBox, slot: "ChildSlot3", item: "ResourceCanister_Reusable_IT" });
+  assert.deepEqual([slot(save, otherBox, "ChildSlot3")!.amount, slot(save, otherBox, "ChildSlot3")!.contents], [0, null]);
+});
+
+test("a small change of an amount counts and is told", () => {
+  const { changes } = editSave(usual, [{ edit: "bytes", bytes: 1 }, { edit: "slot", holder: box, slot: "ChildSlot1", amount: 0.5001 }]);
+  assert.equal(changes[1]!.to, "0.500101 Made_Ore_IT");
+});
+
+test("an objective that names several items counts those that are unlocked", () => {
+  const [alpha, beta, gamma] = usualWorld.known as [string, string, string];
+  const world = madeUpSave({ missions: [{ id: "Three", goals: [{ kind: "CatalogUnlock", targets: [alpha, beta, gamma], progress: 1, goal: 3 }] }] });
+  const two = editSave(world, [{ edit: "unlocked", item: "Beta", unlocked: true }]).file;
+  assert.equal(missionOf(Save.open(two), "Three").objectives[0]!.progress, 2);
+  assert.equal(missionOf(edited(two, { edit: "unlocked", item: "Alpha", unlocked: false }), "Three").objectives[0]!.progress, 1);
+  refuses(two, { edit: "unlocked", item: "Gamma", unlocked: true }, /would finish the mission Three/);
+});
+
+test("something unread stops only the edits that add or remove", () => {
+  for (const world of [madeUpSave({ unknownValue: true }), madeUpSave({ unknownData: true })]) {
+    assert.equal(readResearch(edited(world, { edit: "bytes", bytes: 3 })).bytes, 3);
+    refuses(world, { edit: "slot", holder: box, slot: "ChildSlot1", item: null }, /can't read .*MadeUp/);
+  }
+});
+
+test("a disagreement the save came with doesn't stop an edit that adds or removes", () => {
+  const world = madeUpSave({ dangling: true });
+  assert.equal(slot(edited(world, { edit: "slot", holder: box, slot: "ChildSlot1", item: null }), box, "ChildSlot1"), undefined);
+  assert.equal(slot(edited(world, { edit: "slot", holder: box, slot: "ChildSlot4", item: "Made_Ore_IT" }), box, "ChildSlot4")!.amount, 1);
+});
+
+test("edits that undo one another, or set what is there, write nothing", () => {
+  refuses(usual, { edit: "bytes", bytes: 250.5 }, /already is that way/);
+  assert.throws(() => editSave(usual, [{ edit: "unlocked", item: "Beta", unlocked: true }, { edit: "unlocked", item: "Beta", unlocked: false }]), /leave the save as it is/);
+});
+
+test("the hose and the controller go where the player goes", () => {
+  const post = tetherPosts(Save.open(usual)).find((one) => one.planet === "Sylva")!.post;
+  const save = edited(usual, { edit: "player", tetherPost: post });
+  const { position } = readPlayer(save);
+  for (const kind of ["SedimentHose", "PlayControllerInstance"]) {
+    const line = save.level.actors.find((actor) => save.kind(actor.object) === kind)!;
+    assert.ok(Math.hypot(...line.transform.position.map((value, axis) => value - position[axis]!)) < 100, kind);
+  }
 });

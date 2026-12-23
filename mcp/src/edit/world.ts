@@ -41,7 +41,14 @@ export function readGateways(save: Save): { planets: Gateways[]; satelliteOn: bo
 }
 
 /** Where the game keeps the classes of what players make and put down. Ore, plants, wrecks and research finds are elsewhere. */
-const MADE_THINGS = /^\/Game\/(Components_(Small|Medium|Large|XL|Terrain)|Slots\/Pads|Vehicles|Items\/DeployableLandingPad)\//;
+const MADE_THINGS = /^\/Game\/(Components_(Small|Medium|Large|XL|Terrain)|Slots\/Pads|Vehicles|Items\/(DeployableLandingPad|Oxygenator|Canisters))\/|^\/Game\/Items\/Repackager\/Repackager\./;
+
+/** Presents and pieces of holiday events, which the game keeps among the small components. */
+const EVENT_THINGS = /^\/Game\/Components_Small\/HolidayLTE/;
+
+function isMade(type: string): boolean {
+  return MADE_THINGS.test(type) && !EVENT_THINGS.test(type);
+}
 
 export interface Machine {
   machine: string;
@@ -52,7 +59,7 @@ export interface Machine {
   on: string | null;
 }
 
-/** What has been made and stands in the world: everything of the game's catalog, wherever it is but in the backpack. */
+/** What has been made and stands in the world: everything of the game's catalog, by itself or on another such thing. */
 export function readMachines(save: Save): Machine[] {
   const planets = planetsOf(save);
   const known = new Set(itemsOf(property(researchRecord(save).properties, "KnownItemTypes").value).map(assetOf));
@@ -67,7 +74,7 @@ export function readMachines(save: Save): Machine[] {
   const machines: Machine[] = [];
   for (const actor of save.level.actors) {
     const holder = holders.get(actor.object);
-    if (!MADE_THINGS.test(save.object(actor.object).type) || (holder !== undefined && save.kind(holder) === "BackpackRail")) {
+    if (!isMade(save.object(actor.object).type) || (holder !== undefined && !isMade(save.object(holder).type))) {
       continue;
     }
     const item = save.parts(actor.object).filter((part) => save.hasProperties(part))

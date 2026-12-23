@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test, type TestContext } from "node:test";
 import { editSave, type Edit, type EditedSave } from "../../src/copies.ts";
-import { Refusal } from "../../src/edit/change.ts";
+import { Refusal } from "../../src/refusal.ts";
 import { readHolders, type Holder } from "../../src/edit/containers.ts";
 import { readMissions } from "../../src/edit/missions.ts";
 import { readPlayer, tetherPosts } from "../../src/edit/player.ts";
@@ -76,13 +76,13 @@ test("a backpack slot is filled, an ore's amount halved and a canister filled in
   const result = editSave(largest, [
     { edit: "slot", ...empty, item: "Resin" },
     { edit: "slot", ...ore, amount: 0.5 },
-    { edit: "slot", ...canister, contents: "Resin", amount: 1 },
+    { edit: "slot", ...canister, contents: "Sediment", amount: 1 },
   ]);
   const after = readHolders(Save.open(result.file));
   const held = ({ holder, slot }: { holder: string; slot: string }) => after.find((one) => one.holder === holder)!.slots.find((one) => one.slot === slot)!.held[0];
   assert.deepEqual([held(empty)?.item, held(empty)?.amount], ["Resin", 1]);
   assert.equal(held(ore)?.amount, 0.5);
-  assert.deepEqual([held(canister)?.contents, held(canister)?.amount], ["Resin", 1]);
+  assert.deepEqual([held(canister)?.contents, held(canister)?.amount], ["Sediment", 1]);
   note(context, result);
 });
 

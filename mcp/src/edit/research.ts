@@ -2,7 +2,8 @@ import { assetOf, itemsOf, optionalValue, property, type Property } from "../sav
 import type { EntityRecord } from "../save/records.ts";
 import { recordKey, shortName, type Save } from "../save/save.ts";
 import { recordLabel } from "../save/compare.ts";
-import { Refusal, type Change, type EditResult } from "./change.ts";
+import type { Change, EditResult } from "./change.ts";
+import { Refusal } from "../refusal.ts";
 import { matchUnlockMissions } from "./missions.ts";
 
 const PROGRESSION = "ResearchProgressionComponentContainer";
@@ -75,6 +76,9 @@ export function setBytes(save: Save, amount: number): EditResult {
   const record = researchRecord(save);
   const held = balance(record);
   const from = held.value as number;
+  if (from === amount) {
+    return { changes: [], touched: [] };
+  }
   held.value = amount;
   return { changes: [{ what: "bytes", from, to: amount }], touched: [recordLabel(save, record.self)] };
 }
@@ -102,7 +106,7 @@ export function setUnlocked(save: Save, item: string, unlocked: boolean): EditRe
     list.splice(at, 1);
   }
   const changes: Change[] = [{ what: `${shortName(path)} is unlocked`, from: !unlocked, to: unlocked }];
-  const missions = matchUnlockMissions(save, path, unlocked, list.length);
+  const missions = matchUnlockMissions(save, path, new Set(paths(record, "UnlockedItemTypes")));
   return {
     changes: [...changes, ...missions.changes],
     touched: [recordLabel(save, record.self), ...missions.touched],

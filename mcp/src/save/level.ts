@@ -81,7 +81,9 @@ export interface Chunk {
 }
 
 export interface PlayerRecord {
+  /** The player's controller, as a place in the list of actors. */
   controller: number;
+  /** The player's character, as an object. */
   pawn: number;
   networkId: bigint;
 }

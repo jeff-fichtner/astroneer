@@ -1,7 +1,7 @@
 import type { ActorRecord, ObjectRecord, Transform } from "./level.ts";
 import { visitProperties, type Property, type RecordReference, type ValueVisitor } from "./properties.ts";
 import type { EntityRecord } from "./records.ts";
-import { renumberObjects, visitReferences, type Site } from "./references.ts";
+import { renumberObjects, visitReferences, type ReferenceVisitor, type Site } from "./references.ts";
 import { marksFor, recordAt, recordKey, type Save } from "./save.ts";
 
 /**
@@ -26,11 +26,53 @@ export function partsOf(save: Save, actor: number): ActorParts {
   return { actor, objects, records: [entity, ...record.components!].map((reference) => ({ ...reference })) };
 }
 
+/** Where the save refers to each object and each record. */
+export interface Inbound {
+  objects: Map<number, Site[]>;
+  records: Map<string, Site[]>;
+}
+
+export function findInbound(save: Save): Inbound {
+  const inbound: Inbound = { objects: new Map(), records: new Map() };
+  const add = <K>(sites: Map<K, Site[]>, key: K, site: Site) => {
+    const known = sites.get(key);
+    if (known === undefined) {
+      sites.set(key, [site]);
+    } else {
+      known.push(site);
+    }
+  };
+  const visitor: ReferenceVisitor = {
+    object: ({ object }, site) => add(inbound.objects, object, site),
+    record: (reference, site) => add(inbound.records, recordKey(reference), site),
+    // Adding and removing stop at something unread by themselves.
+    unread: () => {},
+  };
+  visitReferences(save, visitor);
+  return inbound;
+}
+
+const NO_PLACEMENT = 4294967295n;
+const OWN_IDENTITY = /SuppressionID$|NetLookupID$|OwnerPlayerID$/i;
+
+/** Whether the actor carries an identity that no other may have, such as that of a thing the world was made with. */
+export function hasOwnIdentity(save: Save, parts: ActorParts): boolean {
+  return parts.objects.filter((object) => save.hasProperties(object)).some((object) => save.properties(object).some(({ name, struct, value }) => {
+    if (name === "ProceduralPlacementSaveID") {
+      return value !== NO_PLACEMENT;
+    }
+    if (struct === "Guid") {
+      return value !== null && typeof value === "object" && "raw" in value && value.raw.some((byte) => byte !== 0);
+    }
+    return OWN_IDENTITY.test(name) && value !== 0 && value !== "" && value !== "None";
+  }));
+}
+
 /**
  * What ties the actor to the rest of the save, besides the slot it sits in and the component it is attached to: anything
  * else that refers to it, and anything of the world that it refers to. An actor without ties can be copied and removed.
  */
-export function tiesOf(save: Save, parts: ActorParts): string[] {
+export function tiesOf(save: Save, parts: ActorParts, inbound = findInbound(save)): string[] {
   const own = new Set(parts.objects);
   const ownRecords = new Set(parts.records.map(recordKey));
   const ties = new Set<string>();
@@ -66,18 +108,18 @@ export function tiesOf(save: Save, parts: ActorParts): string[] {
     }
   }
   const inside = (site: Site) => own.has(site.from) || (site.record !== undefined && ownRecords.has(recordKey(site.record)));
-  visitReferences(save, {
-    object: ({ object }, site) => {
-      if (own.has(object) && !inside(site) && site.how !== "slot") {
+  for (const object of parts.objects) {
+    for (const site of inbound.objects.get(object) ?? []) {
+      if (!inside(site) && site.how !== "slot") {
         ties.add(site.from < 0 ? "is the player" : `is referred to by ${save.kind(site.from)}`);
       }
-    },
-    record: (reference, site) => {
-      if (ownRecords.has(recordKey(reference)) && !inside(site)) {
-        ties.add(`is referred to by ${save.kind(site.from)}`);
-      }
-    },
-  });
+    }
+  }
+  for (const site of parts.records.flatMap((reference) => inbound.records.get(recordKey(reference)) ?? [])) {
+    if (!inside(site)) {
+      ties.add(`is referred to by ${save.kind(site.from)}`);
+    }
+  }
   return [...ties];
 }
 
@@ -147,7 +189,7 @@ function unusedName(save: Save, like: string): string {
   return `${like.replace(/_\d+$/, "")}_${lowest - 1}`;
 }
 
-/** Adds a copy of an actor that has no ties, at another place. The copy is in no slot yet. */
+/** Adds a copy of an actor that has no ties and no identity of its own, at another place. The copy is in no slot yet. */
 export function addCopy(save: Save, parts: ActorParts, transform: Transform): number {
   const { level } = save;
   const line = save.actors.get(parts.actor)!;
@@ -271,6 +313,9 @@ export function removeActor(save: Save, parts: ActorParts): void {
     for (const child of actor.children) {
       child.index = moved(child.index);
     }
+  }
+  for (const player of save.content.players) {
+    player.controller = moved(player.controller);
   }
   const gone = parts.objects;
   const numberAfter = new Map<number, number>();

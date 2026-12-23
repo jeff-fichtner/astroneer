@@ -34,7 +34,7 @@ All are required and none has a default. The server names the first one that is 
 |---|---|
 | `bytes` | The bytes at hand |
 | `unlocked` | Whether an item is unlocked, with the mission objectives that follow from it |
-| `slot` | What a slot of a container or the backpack holds: the item, how much of it, a canister's contents |
+| `slot` | What a slot of a container or the backpack holds: the item, how much of it, the contents of a canister or tank |
 | `mission` | The progress of an objective, short of finishing the mission |
 | `player` | The player's place: above a tether post of the planet they are on |
 
@@ -57,7 +57,8 @@ The packed file isn't byte for byte the game's own, because the game's packer pi
 unpacks to the same bytes.
 
 A new item is a copy of one that sits in a slot somewhere in the save. Where it goes in its new slot is taken from another
-holder of that kind, so a slot nothing in the save is comparable to is refused.
+holder of that kind, so a slot nothing in the save is comparable to is refused. A thing with an identity of its own, such as
+one the world was made with, is not copied.
 
 ## Checks
 

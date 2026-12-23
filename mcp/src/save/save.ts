@@ -79,6 +79,17 @@ export class Save {
     return read.properties;
   }
 
+  /** What follows an object's properties in its data. */
+  rest(index: number): Buffer {
+    this.properties(index);
+    return this.data.get(index)!.rest;
+  }
+
+  setRest(index: number, rest: Buffer): void {
+    this.properties(index);
+    this.data.get(index)!.rest = rest;
+  }
+
   hasSlots(index: number): boolean {
     const record = this.object(index);
     return isSlotsComponent(record.type) && record.custom.length > 0;

@@ -1,10 +1,11 @@
-import { addCopy, partsOf, removeActor, tiesOf } from "../save/actors.ts";
+import { addCopy, findInbound, hasOwnIdentity, partsOf, removeActor, tiesOf } from "../save/actors.ts";
 import { recordLabel } from "../save/compare.ts";
 import type { ObjectRecord } from "../save/level.ts";
 import { assetOf, optionalValue, property, type Property } from "../save/properties.ts";
 import { shortName, type Save } from "../save/save.ts";
 import type { SlottedItem } from "../save/slots.ts";
-import { actorLabel, Refusal, type Change, type EditResult } from "./change.ts";
+import { actorLabel, type Change, type EditResult } from "./change.ts";
+import { Refusal } from "../refusal.ts";
 import { isSameTurn, placedIn, turned, within, type Placement } from "./turn.ts";
 
 /** One whole item, as the save counts amounts. */
@@ -19,9 +20,6 @@ const BACKPACK = "BackpackRail";
 const BACKPACK_SLOT = /^Item Slot [1-8]$/;
 const BACKPACK_PART = "Item Slots";
 const BACKPACK_PLACE: Placement = { rotation: [0, Math.SQRT1_2, 0, Math.SQRT1_2], position: [-1, 0, -68] };
-
-/** How many items of a kind to try as the one to copy: one that is wired to something can't be copied. */
-const TEMPLATES_TRIED = 5;
 
 export interface HeldItem {
   item: string;
@@ -232,7 +230,7 @@ export interface SlotEdit {
   /** What the slot holds, or null to empty it. Left out, what is there stays. */
   item?: string | null | undefined;
   amount?: number | undefined;
-  /** What a canister holds, or null for nothing. */
+  /** What a canister or another store holds, or null for nothing. */
   contents?: string | null | undefined;
 }
 
@@ -256,7 +254,7 @@ function describeItem(held: HeldItem | undefined): string | null {
   if (held === undefined) {
     return null;
   }
-  const amount = `${Math.round(held.amount * 1000) / 1000} ${held.item}`;
+  const amount = `${Math.round(held.amount * 1e6) / 1e6} ${held.item}`;
   return held.contents === null ? amount : `${amount} (${held.contents})`;
 }
 
@@ -302,10 +300,14 @@ function planFilling(save: Save, edit: SlotEdit, item: string): Filling {
 function fill(save: Save, edit: SlotEdit, { path, seat }: Filling): string[] {
   const { holder } = findSlot(save, edit);
   const named = everythingHeld(save).filter((one) => itemPath(save, one.item.object) === path);
+  const inbound = findInbound(save);
   let ties: string[] = [];
-  for (const one of named.filter((candidate) => candidate.item.part === 0).slice(0, TEMPLATES_TRIED)) {
+  for (const one of named.filter((candidate) => candidate.item.part === 0)) {
     const parts = partsOf(save, one.item.object);
-    ties = tiesOf(save, parts);
+    ties = tiesOf(save, parts, inbound);
+    if (hasOwnIdentity(save, parts)) {
+      ties.push("has an identity of its own that a copy can't share");
+    }
     if (ties.length > 0) {
       continue;
     }
@@ -326,10 +328,10 @@ function likeIn(save: Save, part: string, holder: number): ObjectRecord | undefi
   return save.objects.find((record, index) => record.outer >= 0 && save.nameOf(index) === part && save.object(record.outer).type === type);
 }
 
-/** Makes a copied item a whole one, or a copied canister an empty one, whatever the item it was copied from had left. */
+/** Makes a copied item a whole one, or a copied store an empty one, whatever the item it was copied from had left. */
 function setWhole(save: Save, actor: number): void {
   const item = itemComponent(save, actor)!;
-  if (isCanister(save, actor)) {
+  if (isStore(item)) {
     property(item, "storedSubItemType").value = null;
     property(item, "Amount").value = 0;
   } else {
@@ -337,32 +339,26 @@ function setWhole(save: Save, actor: number): void {
   }
 }
 
-/** The path of something a canister can hold: a thing this save has as a piece of ore, as gas, or in a canister already. */
-function contentsPath(save: Save, contents: string): string {
+/** The path of something this store can hold: what is in another of its class somewhere in the save. */
+function contentsPath(save: Save, store: number, contents: string): string {
   const paths = new Set<string>();
-  for (const actor of save.level.actors) {
-    const item = itemComponent(save, actor.object);
-    if (item === undefined) {
-      continue;
-    }
-    const inside = assetOf(optionalValue(item, "storedSubItemType"));
-    const own = assetOf(optionalValue(item, "ItemType"));
-    if (inside !== null && isCanister(save, actor.object)) {
+  for (const actor of save.level.actors.filter((line) => save.object(line.object).type === save.object(store).type)) {
+    const inside = assetOf(optionalValue(itemComponent(save, actor.object) ?? [], "storedSubItemType"));
+    if (inside !== null) {
       paths.add(inside);
-    }
-    if (own !== null && isOre(save, actor.object)) {
-      paths.add(own);
     }
   }
   const found = [...paths].filter((path) => path === contents || shortName(path) === contents);
   if (found.length !== 1) {
-    throw new Refusal(`nothing in this save is ${contents} that a canister can hold; it has ${[...paths].map(shortName).sort().join(", ")}`);
+    const seen = paths.size === 0 ? "none here holds anything" : `those here hold ${[...paths].map(shortName).sort().join(", ")}`;
+    throw new Refusal(`nothing in this save shows that a ${save.kind(store)} can hold ${contents}: ${seen}`);
   }
   return found[0]!;
 }
 
-function isCanister(save: Save, actor: number): boolean {
-  return /ResourceCanister/.test(save.kind(actor));
+/** Whether the item is one that stores another, such as a canister or a tank: its amount is that of what is in it. */
+function isStore(item: Property[]): boolean {
+  return property(item, "Discrete").value !== true && (assetOf(optionalValue(item, "storedSubItemType")) !== null || numberOf(item, "Amount") === 0);
 }
 
 function setAmount(save: Save, edit: SlotEdit): void {
@@ -373,49 +369,49 @@ function setAmount(save: Save, edit: SlotEdit): void {
     throw new Refusal(`the slot ${edit.slot} of ${edit.holder} holds nothing with an amount`);
   }
   const name = readItem(save, actor).item;
-  const canister = isCanister(save, actor);
+  const store = isStore(item);
   if (edit.contents !== undefined) {
-    if (!canister) {
-      throw new Refusal(`${name} is not a canister, so it has no contents to set`);
+    if (!store) {
+      throw new Refusal(`${name} doesn't store anything, so it has no contents to set`);
     }
     const held = property(item, "storedSubItemType");
     if (edit.contents === null) {
       if (edit.amount !== undefined && edit.amount !== 0) {
-        throw new Refusal("a canister with nothing in it has the amount 0");
+        throw new Refusal("a store with nothing in it has the amount 0");
       }
       held.value = null;
       property(item, "Amount").value = 0;
       return;
     }
     const like = property(item, "ItemType").value as { asset: string; mark: number };
-    held.value = { asset: contentsPath(save, edit.contents), mark: like.mark };
+    held.value = { asset: contentsPath(save, actor, edit.contents), mark: like.mark };
   }
   if (edit.amount === undefined) {
     if (edit.contents !== undefined && numberOf(item, "Amount") === 0) {
-      throw new Refusal(`give an amount of ${edit.contents} for the canister, up to ${numberOf(item, "Capacity")}`);
+      throw new Refusal(`give an amount of ${edit.contents} for ${name}, up to ${numberOf(item, "Capacity")}`);
     }
     return;
   }
   if (property(item, "Discrete").value === true) {
-    if (edit.amount !== 1) {
-      throw new Refusal(`${name} is one thing, not an amount`);
+    if (Math.round(edit.amount * WHOLE_ITEM) !== numberOf(item, "Amount")) {
+      throw new Refusal(`${name} is one thing, whose amount doesn't change`);
     }
     return;
   }
   const capacity = numberOf(item, "Capacity");
   const amount = Math.round(edit.amount * WHOLE_ITEM);
   if (!(amount > 0) || amount > Math.round(capacity * WHOLE_ITEM)) {
-    throw new Refusal(`the amount of ${name} is more than 0 and at most ${capacity}${canister ? "; to empty a canister, set its contents to null" : ""}`);
+    throw new Refusal(`the amount of ${name} is more than 0 and at most ${capacity}${store ? "; to empty it, set its contents to null" : ""}`);
   }
-  if (canister && assetOf(property(item, "storedSubItemType").value) === null) {
-    throw new Refusal(`the canister is empty: say what the ${edit.amount} is of, in contents`);
+  if (store && assetOf(property(item, "storedSubItemType").value) === null) {
+    throw new Refusal(`${name} is empty: say what the ${edit.amount} is of, in contents`);
   }
   property(item, "Amount").value = amount;
 }
 
 export function setSlot(save: Save, edit: SlotEdit): EditResult {
   if (edit.item === undefined && edit.amount === undefined && edit.contents === undefined) {
-    throw new Refusal("say what the slot holds, how much of it, or what its canister contains");
+    throw new Refusal("say what the slot holds, how much of it, or what is stored in it");
   }
   const first = findSlot(save, edit).items[0]?.object;
   const before = first === undefined ? undefined : readItem(save, first);

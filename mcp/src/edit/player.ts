@@ -1,7 +1,8 @@
 import { placeEntity } from "../save/actors.ts";
-import { itemsOf, property } from "../save/properties.ts";
+import { itemsOf, property, visitProperties } from "../save/properties.ts";
 import type { Save } from "../save/save.ts";
-import { actorLabel, Refusal, type EditResult } from "./change.ts";
+import { actorLabel, type EditResult } from "./change.ts";
+import { Refusal } from "../refusal.ts";
 import { recordLabel } from "../save/compare.ts";
 import { distance, placedIn, size, turnBetween, turnedFurther, within } from "./turn.ts";
 
@@ -17,6 +18,7 @@ const PLANETS: Record<string, string> = {
 };
 
 const TETHER_POST = "TetherPost";
+const HOSE = "SedimentHose";
 
 /** How far above the post the player is put, in centimetres: clear of it, and a fall that does no harm. */
 const ABOVE_POST = 250;
@@ -83,6 +85,26 @@ export function carriedBy(save: Save, actor: number, found = new Set<number>()):
     }
   }
   return found;
+}
+
+/**
+ * What goes where the player goes: all they carry, their controller, which the game keeps at their place, and the hose
+ * between the backpack and the terrain tool, which is in no slot.
+ */
+function movesWithPlayer(save: Save): Set<number> {
+  const moving = carriedBy(save, pawnOf(save));
+  const carried = new Set([...moving].flatMap((actor) => save.withParts(actor)));
+  for (const { object: actor } of save.level.actors.filter((line) => save.kind(line.object) === HOSE)) {
+    let isTheirs = false;
+    for (const part of save.withParts(actor).filter((object) => save.hasProperties(object))) {
+      visitProperties(save.properties(part), { object: ({ object }) => { isTheirs ||= carried.has(object); } });
+    }
+    if (isTheirs) {
+      moving.add(actor);
+    }
+  }
+  moving.add(save.level.actors[save.content.players[0]!.controller]!.object);
+  return moving;
 }
 
 export interface TetherPost {
@@ -152,7 +174,7 @@ export function movePlayer(save: Save, post: string): EditResult {
     position: out.map((value, axis) => planet.center[axis]! + value * (1 + ABOVE_POST / size(out))),
   };
   const touched: string[] = [];
-  for (const actor of carriedBy(save, pawn)) {
+  for (const actor of movesWithPlayer(save)) {
     const line = save.actors.get(actor)!;
     line.transform = placedIn(after, within(before, line.transform), line.transform.scale);
     placeEntity(save, actor, line.transform);

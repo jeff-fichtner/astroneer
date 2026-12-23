@@ -45,10 +45,10 @@ test("every reading tool answers from a save", async () => {
 
 test("containers are narrowed by what they are and hold", async () => {
   const count = async (args: Record<string, unknown>) => JSON.parse((await call("containers", { save, ...args })).text).length;
-  assert.equal(await count({}), 3);
-  assert.equal(await count({ empty: true, kind: "storage" }), 3);
+  assert.equal(await count({}), 4);
+  assert.equal(await count({ empty: true, kind: "storage" }), 4);
   assert.equal(await count({ backpack: true }), 1);
-  assert.equal(await count({ holding: "canister" }), 1);
+  assert.equal(await count({ holding: "canister" }), 2);
 });
 
 test("an edit answers with old and new values and writes one copy; a refusal says why and writes none", async () => {
