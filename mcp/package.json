@@ -1,0 +1,26 @@
+{
+  "name": "save-tools-mcp",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "MCP server that reads the game's saves and writes changed copies of them.",
+  "scripts": {
+    "start": "node src/server.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test --test-concurrency=1 test/*.test.ts",
+    "test:real": "node --env-file=.env --test --test-concurrency=4 test/real/*.test.ts",
+    "check": "npm run typecheck && npm test",
+    "check:real": "npm run check && npm run test:real"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "typescript": "^7.1.2"
+  },
+  "engines": {
+    "node": ">=24"
+  }
+}
