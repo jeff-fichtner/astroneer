@@ -88,15 +88,32 @@ test("a backpack slot is filled, an ore's amount halved and a canister filled in
 
 test("an ore taken out of a storage and put back sits where it was, to a centimetre", () => {
   const save = Save.open(largest);
-  const place = findSlot(readHolders(save), (holder, held) => holder.kind === "Storage_Medium" && held[0]?.item === "Resin");
-  const positionIn = (one: Save) => {
+  const places = readHolders(save).filter((holder) => holder.kind === "Storage_Medium")
+    .flatMap((holder) => holder.slots.filter((slot) => slot.held[0]?.item === "Resin").map((slot) => ({ holder: holder.holder, slot: slot.slot })));
+  // The slot the most storages keep it in comes first: there it is the likeliest to have its like.
+  const count = (slot: string) => places.filter((place) => place.slot === slot).length;
+  places.sort((a, b) => count(b.slot) - count(a.slot));
+  const positionIn = (one: Save, place: { holder: string; slot: string }) => {
     const holder = one.level.actors.find((actor) => one.nameOf(actor.object) === place.holder)!.object;
     const slots = one.slots(one.parts(holder).find((part) => one.hasSlots(part))!);
     return one.actors.get(slots.slots.find((slot) => slot.name === place.slot)!.items[0]!.object)!.transform.position;
   };
-  const { file: without } = editSave(largest, [{ edit: "slot", ...place, item: null }]);
-  const again = Save.open(editSave(without, [{ edit: "slot", ...place, item: "Resin" }]).file);
-  assert.ok(Math.hypot(...positionIn(save).map((value, axis) => value - positionIn(again)[axis]!)) < 1);
+  for (const place of places) {
+    const { file: without } = editSave(largest, [{ edit: "slot", ...place, item: null }]);
+    let again: Save;
+    try {
+      again = Save.open(editSave(without, [{ edit: "slot", ...place, item: "Resin" }]).file);
+    } catch (error) {
+      // An ore no other storage holds in the same way is refused: the next one may have its like.
+      if (error instanceof Refusal) {
+        continue;
+      }
+      throw error;
+    }
+    assert.ok(Math.hypot(...positionIn(save, place).map((value, axis) => value - positionIn(again, place)[axis]!)) < 1);
+    return;
+  }
+  throw new Error("no ore in a storage of this save has its like in another");
 });
 
 test("the player moves to a tether post in a save where they stand free", (context) => {
