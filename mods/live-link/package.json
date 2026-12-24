@@ -1,0 +1,7 @@
+{
+  "name": "live-link-mod",
+  "private": true,
+  "type": "module",
+  "scripts": { "test": "node --test tests/" },
+  "devDependencies": { "wasmoon": "1.16.0" }
+}
