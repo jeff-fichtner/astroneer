@@ -186,10 +186,12 @@ local Controller = engine.class("/Script/Astro.PlayController", Object, { { name
             place.X, place.Y, place.Z = 1, 2, 3
             return true
         end },
+    ClearSaveFailedErrorData = { run = function() end },
     WorldName = { { name = "WorldContextObject", kind = "ObjectProperty" }, run = function(_, context) return string_(values_path(context)) end },
 })
 local Named = engine.class("/Script/Astro.SolarBody", Object)
 local Library = engine.class("/Script/Astro.AstroGameMenuStatics", Object, {}, {
+    DismissTitleGameMenu = { { name = "c", kind = "ObjectProperty" }, run = function() engine.playing = engine.set_up end },
     TryGetCurrentGameMenuContext = { { name = "c", kind = "ObjectProperty" }, { name = "o", kind = "ByteProperty" }, run = function(_, _, out) out.OutCurrentMenuContext = engine.playing and 0 or 1 return true end },
 })
 local Statics = engine.class("/Script/Astro.AstroStatics", Object, {}, {
@@ -202,11 +204,16 @@ local Research = engine.class("/Script/Astro.ResearchSystem", Object, {}, {
 local Instance = engine.class("/Script/Astro.AstroGameInstance", Object, {}, {
     IsLoadingScreenActive = { run = function() return engine.loading or false end },
     HasGameSessionStarted = { run = function() return engine.playing end },
-    GetActiveSaveFileDescriptiveName = { run = function() return string_("Test") end },
+    NotifyOnTitleScreenCharacterCustomizationCommitted = { run = function() end },
+    NotifyNewGameSetupComplete = { run = function() engine.set_up = true end },
+    SetActiveSaveFileDescriptiveName = { { name = "newName", kind = "StrProperty" }, run = function(_, name) engine.save = name end },
+    GetActiveSaveFileDescriptiveName = { run = function() return string_(engine.save) end },
 })
-local World, State, Player = engine.class("/Script/Engine.World", Object), engine.class("/Script/Astro.AstroGameState", Object), engine.class("/Script/Engine.LocalPlayer", Object)
+local World, State, Player = engine.class("/Script/Engine.World", Object), engine.class("/Script/Astro.AstroGameState", Object, {}, {
+    SetCreativeModeActive = { { name = "CreativeMode", kind = "BoolProperty" }, run = function(_, on) engine.creative = on end },
+}), engine.class("/Script/Engine.LocalPlayer", Object)
 
-engine.playing, engine.bytes = true, 100
+engine.playing, engine.bytes, engine.save = true, 100, "Test"
 engine.body = engine.object("/Game/Sylva", Named, { Name = FText("Sylva") })
 engine.character = engine.object("/Game/Map.Level.Astronaut", Character, {
     Health = 1.5, Tags = engine.array({ FName("one"), FName("two") }), Home = engine.struct_value("/Script/CoreUObject.Vector", vector(4, 5, 6)),

@@ -118,6 +118,15 @@ test("the game's state is starting, loading, title or playing", () => {
   assert.match(mod.answer("player").error, /no game is being played/);
 });
 
+test("a new game begins at the title only, creative when asked, and takes a name", () => {
+  assert.match(mod.answer("new_game").error, /the game is playing: leave_game first/);
+  mod.lua("engine.playing = false");
+  mod.ask("new_game", { creative: true });
+  assert.equal(mod.lua("return engine.creative"), true);
+  assert.equal(mod.ask("name_game", { name: "Mine" }).save, "Mine");
+  assert.equal(mod.ask("status").phase, "playing");
+});
+
 test("walking goes to the place, as a task that says how far is left", () => {
   const { task } = mod.ask("walk", { to: { X: 1000, Y: 0, Z: 500 }, within: 1 });
   mod.frames(5);

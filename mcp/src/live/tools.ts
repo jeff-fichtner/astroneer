@@ -84,6 +84,15 @@ server.registerTool("copy_save", {
   inputSchema: { file: z.string().describe("The save's full path") },
 }, async ({ file }) => text(ownGame().copyIn(file)));
 
+server.registerTool("new_game", {
+  description: "Begins a new game from the title and answers when it is played.",
+  inputSchema: { name: z.string().describe("The name its saves get"), creative: z.boolean().optional().describe("Creative mode") },
+}, async ({ name, creative }) => {
+  await link.request("new_game", { creative });
+  await reaches("playing", 180);
+  return text(await link.request("name_game", { name }));
+});
+
 server.registerTool("load_game", {
   description: "Opens a save, by its name in saves, and answers when it is played. What is not saved of the game being played is lost.",
   inputSchema: { save: z.string() },

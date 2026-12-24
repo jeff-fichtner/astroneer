@@ -55,6 +55,29 @@ function mod.ops.game_saves()
     return out
 end
 
+--- Begins a new game from the title, through the calls the launch button of the game's own menu makes.
+function mod.ops.new_game(request)
+    local status = game.status()
+    if status.phase ~= "title" then
+        error("a new game begins at the title, and the game is " .. status.phase .. ": leave_game first", 0)
+    end
+    local controller, instance = reach.controller(), reach.instance()
+    controller:ClearSaveFailedErrorData()
+    if request.creative then
+        reach.target("state"):SetCreativeModeActive(true)
+    end
+    instance:NotifyOnTitleScreenCharacterCustomizationCommitted()
+    instance:NotifyNewGameSetupComplete()
+    menus():DismissTitleGameMenu(controller)
+    return { asked = true }
+end
+
+function mod.ops.name_game(request)
+    game.must_play()
+    reach.instance():SetActiveSaveFileDescriptiveName(request.name)
+    return game.status()
+end
+
 function mod.ops.load(request)
     reach.controller():LoadGame(request.save)
     return { asked = request.save }
