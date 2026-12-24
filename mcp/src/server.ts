@@ -11,7 +11,7 @@ import { readGateways, readMachines } from "./edit/world.ts";
 import { Save } from "./save/save.ts";
 
 const config = loadConfig();
-const server = new McpServer({ name: "save-tools", version: "0.1.0" });
+const server = new McpServer({ name: "astroneer-saves", version: "0.1.0" });
 
 const text = (value: unknown) => ({ content: [{ type: "text" as const, text: typeof value === "string" ? value : JSON.stringify(value, null, 1) }] });
 

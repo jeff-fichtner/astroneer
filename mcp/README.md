@@ -1,7 +1,11 @@
-# Save tools
+# MCP servers
 
-An MCP server that reads the game's saves in full and writes changed copies of them, with the game closed. The saves
-themselves are only read.
+| Server | What it does |
+|---|---|
+| `astroneer-saves` (`src/server.ts`) | Reads the game's saves in full and writes changed copies of them, with the game closed. The saves themselves are only read. |
+| `astroneer-live` (`src/live/server.ts`) | Reaches the running game: starts one of its own, reads and changes anything in it, and acts as the player. See [src/live/README.md](src/live/README.md). |
+
+What follows is about `astroneer-saves`.
 
 ## Settings
 
@@ -62,7 +66,9 @@ one the world was made with, is not copied.
 
 ## Checks
 
-`npm run check` checks the types and runs the tests on made-up saves.
+`npm run check` checks the types and runs the tests that need no game: `astroneer-saves` on made-up saves, and
+`astroneer-live` with the mod's Lua in a stand-in for the game. The stand-in is part of `mods/live-link`, which needs its
+own `npm ci`.
 
 `npm run check:real` also runs the tests on real saves. They read the folders `ASTRONEER_TEST_SAVES` names in `.env` (see
-`.env.example`) and write nothing.
+`.env.example`) and write nothing. The program's own declarations are read from the game `ASTRONEER_INSTALL` names there.

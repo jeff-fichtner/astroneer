@@ -3,9 +3,10 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "MCP server that reads the game's saves and writes changed copies of them.",
+  "description": "MCP servers for the game: one reads saves and writes changed copies, one reaches the running game.",
   "scripts": {
     "start": "node src/server.ts",
+    "start:live": "node src/live/server.ts",
     "typecheck": "tsc --noEmit",
     "test": "node --test --test-concurrency=1 test/*.test.ts",
     "test:real": "node --env-file=.env --test --test-concurrency=4 test/real/*.test.ts",

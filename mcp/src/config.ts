@@ -24,13 +24,13 @@ function requiredFolder(name: string): string {
   return realpathSync.native(folder);
 }
 
-function isInside(folder: string, outer: string): boolean {
+export function isInside(folder: string, outer: string): boolean {
   const path = relative(outer, folder);
   return path === "" || (path !== ".." && !path.startsWith(`..${sep}`) && !isAbsolute(path));
 }
 
 /** Where the game's folders on this machine really are, when they are links to somewhere else. */
-function gameFolders(): string[] {
+export function gameFolders(): string[] {
   const local = process.env.LOCALAPPDATA;
   if (local === undefined) {
     return [];
